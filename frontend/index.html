@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Internal Staff Management Utility — Java + MySQL</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --success: #22c55e;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+    h1 { margin: 0; font-size: 1.6rem; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .card-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .card-value { font-size: 1.55rem; font-weight: 700; margin-top: 6px; }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 20px; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    input, select { width: 100%; padding: 9px 10px; border-radius: 6px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 0.92rem; }
+    button { padding: 9px 14px; border-radius: 6px; border: none; background: var(--accent); color: #0f172a; font-weight: 600; cursor: pointer; }
+    button:hover { background: var(--accent-hover); }
+    .btn-sm { padding: 5px 9px; font-size: 0.8rem; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-muted { background: var(--border); color: var(--text); }
+    .alert { padding: 10px 14px; border-radius: 6px; margin-top: 12px; font-size: 0.9rem; display: none; }
+    .alert-error { background: rgba(239,68,68,0.18); border: 1px solid var(--danger); color: #fecaca; }
+    .alert-ok { background: rgba(34,197,94,0.18); border: 1px solid var(--success); color: #bbf7d0; }
+    .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+    .dept-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .chip { display: inline-flex; align-items: center; gap: 8px; background: #0f172a; border: 1px solid var(--border); padding: 6px 10px; border-radius: 999px; font-size: 0.85rem; }
+    .chip button { padding: 2px 6px; font-size: 0.72rem; border-radius: 999px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .badge { padding: 3px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; }
+    .badge-active { background: rgba(34,197,94,0.2); color: #bbf7d0; }
+    .badge-leave { background: rgba(245,158,11,0.2); color: #fde68a; }
+    .badge-term { background: rgba(239,68,68,0.2); color: #fecaca; }
+    .actions { display: flex; gap: 6px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Internal Staff Management Utility</h1>
+        <div class="subtitle">Java 17 &bull; JDBC / MySQL Relational Backend &bull; <span id="db-mode">Connecting...</span></div>
+      </div>
+      <div>
+        <button class="btn-muted" onclick="window.location='/api/export.csv'">Export CSV</button>
+      </div>
+    </header>
+
+    <div class="cards">
+      <div class="card"><div class="card-label">Total Staff</div><div class="card-value" id="stat-total">0</div></div>
+      <div class="card"><div class="card-label">Active Staff</div><div class="card-value" id="stat-active" style="color: var(--success);">0</div></div>
+      <div class="card"><div class="card-label">Departments</div><div class="card-value" id="stat-depts">0</div></div>
+      <div class="card"><div class="card-label">Active Payroll</div><div class="card-value" id="stat-payroll">0.00</div></div>
+    </div>
+
+    <div class="panel">
+      <h3 style="margin-top:0;">Departments (Relational Integrity: ON DELETE RESTRICT)</h3>
+      <form id="dept-form" class="form-grid" style="max-width: 650px;">
+        <div><label>Code (2–16 chars)</label><input id="dept-code" placeholder="FIN" required /></div>
+        <div><label>Department Name</label><input id="dept-name" placeholder="Finance" required /></div>
+        <div><button type="submit" style="width:100%;">Add Department</button></div>
+      </form>
+      <div id="dept-chips" class="dept-chips"></div>
+    </div>
+
+    <div class="panel">
+      <h3 style="margin-top:0;">Add Staff Member</h3>
+      <form id="staff-form" class="form-grid">
+        <div><label>Employee Code</label><input id="employeeCode" placeholder="EMP-1004" required /></div>
+        <div><label>Full Name</label><input id="fullName" placeholder="Priya Sharma" required /></div>
+        <div><label>Email</label><input id="email" type="email" placeholder="priya@company.com" required /></div>
+        <div><label>Role</label><input id="role" placeholder="Software Engineer" required /></div>
+        <div><label>Department</label><select id="departmentId" required></select></div>
+        <div><label>Salary (10K–10M)</label><input id="salary" type="number" step="0.01" value="650000.00" required /></div>
+        <div>
+          <label>Status</label>
+          <select id="status">
+            <option value="ACTIVE">ACTIVE</option>
+            <option value="ON_LEAVE">ON_LEAVE</option>
+            <option value="TERMINATED">TERMINATED</option>
+          </select>
+        </div>
+        <div><label>Hire Date</label><input id="hireDate" type="date" required /></div>
+        <div><button type="submit" style="width:100%;">Add Staff</button></div>
+      </form>
+      <div id="feedback" class="alert"></div>
+    </div>
+
+    <div class="panel">
+      <div class="toolbar">
+        <input id="search" placeholder="Search code, name, email, or role..." style="max-width: 280px;" oninput="loadStaff()" />
+        <select id="filter-dept" style="max-width: 200px;" onchange="loadStaff()">
+          <option value="">All Departments</option>
+        </select>
+        <select id="filter-status" style="max-width: 170px;" onchange="loadStaff()">
+          <option value="">All Statuses</option>
+          <option value="ACTIVE">ACTIVE</option>
+          <option value="ON_LEAVE">ON_LEAVE</option>
+          <option value="TERMINATED">TERMINATED</option>
+        </select>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Code</th><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Salary</th><th>Hire Date</th><th>Status</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const feedback = document.getElementById("feedback");
+    document.getElementById("hireDate").value = new Date().toISOString().slice(0, 10);
+
+    function showMessage(msg, isError = false) {
+      feedback.textContent = msg;
+      feedback.className = "alert " + (isError ? "alert-error" : "alert-ok");
+      feedback.style.display = "block";
+    }
+
+    async function loadDepartments() {
+      const res = await fetch("/api/departments");
+      const depts = await res.json();
+
+      const deptSelect = document.getElementById("departmentId");
+      const filterDept = document.getElementById("filter-dept");
+      const prevFilter = filterDept.value;
+
+      deptSelect.innerHTML = depts.map(d => `<option value="${d.id}">${d.name} (${d.code})</option>`).join("");
+      filterDept.innerHTML = `<option value="">All Departments</option>` +
+        depts.map(d => `<option value="${d.id}">${d.name}</option>`).join("");
+      filterDept.value = prevFilter;
+
+      document.getElementById("dept-chips").innerHTML = depts.map(d => `
+        <span class="chip">
+          <strong>${d.code}</strong> ${d.name}
+          <button class="btn-danger" onclick="deleteDepartment(${d.id})" title="Delete Department">x</button>
+        </span>
+      `).join("");
+    }
+
+    async function loadSummary() {
+      const res = await fetch("/api/summary");
+      const s = await res.json();
+      document.getElementById("stat-total").textContent = s.totalStaff;
+      document.getElementById("stat-active").textContent = s.activeStaff;
+      document.getElementById("stat-depts").textContent = s.totalDepartments;
+      document.getElementById("stat-payroll").textContent = Number(s.totalPayroll).toLocaleString(undefined, { minimumFractionDigits: 2 });
+      document.getElementById("db-mode").textContent = s.mode;
+    }
+
+    async function loadStaff() {
+      const q = encodeURIComponent(document.getElementById("search").value);
+      const dept = encodeURIComponent(document.getElementById("filter-dept").value);
+      const status = encodeURIComponent(document.getElementById("filter-status").value);
+      const res = await fetch(`/api/staff?q=${q}&departmentId=${dept}&status=${status}`);
+      const staff = await res.json();
+
+      const tbody = document.getElementById("table-body");
+      if (!staff.length) {
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:#94a3b8; padding:20px;">No staff records found.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = staff.map(s => {
+        const badgeClass = s.status === "ACTIVE" ? "badge-active" : (s.status === "ON_LEAVE" ? "badge-leave" : "badge-term");
+        const nextStatus = s.status === "ACTIVE" ? "ON_LEAVE" : "ACTIVE";
+        return `
+          <tr>
+            <td><strong>${s.employeeCode}</strong></td>
+            <td>${s.fullName}</td>
+            <td>${s.email}</td>
+            <td>${s.role}</td>
+            <td>${s.departmentName}</td>
+            <td>${Number(s.salary).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+            <td>${s.hireDate}</td>
+            <td><span class="badge ${badgeClass}">${s.status}</span></td>
+            <td class="actions">
+              <button class="btn-sm btn-muted" onclick="toggleStatus(${s.id}, '${nextStatus}')">Set ${nextStatus}</button>
+              <button class="btn-sm btn-danger" onclick="deleteStaff(${s.id})">Delete</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadDepartments(), loadSummary(), loadStaff()]);
+    }
+
+    document.getElementById("dept-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/departments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: document.getElementById("dept-code").value,
+          name: document.getElementById("dept-name").value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) showMessage(data.error || "Failed to add department.", true);
+      else {
+        showMessage(`Added department ${data.code} (${data.name}).`);
+        e.target.reset();
+        refreshAll();
+      }
+    });
+
+    async function deleteDepartment(id) {
+      const res = await fetch(`/api/departments/${id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) showMessage(data.error || "Cannot delete department.", true);
+      else {
+        showMessage("Department deleted.");
+        refreshAll();
+      }
+    }
+
+    document.getElementById("staff-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        employeeCode: document.getElementById("employeeCode").value,
+        fullName: document.getElementById("fullName").value,
+        email: document.getElementById("email").value,
+        role: document.getElementById("role").value,
+        departmentId: Number(document.getElementById("departmentId").value),
+        salary: document.getElementById("salary").value,
+        status: document.getElementById("status").value,
+        hireDate: document.getElementById("hireDate").value
+      };
+      const res = await fetch("/api/staff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) showMessage(data.error || "Validation failed.", true);
+      else {
+        showMessage(`Added ${data.employeeCode} (${data.fullName}).`);
+        e.target.reset();
+        document.getElementById("hireDate").value = new Date().toISOString().slice(0, 10);
+        refreshAll();
+      }
+    });
+
+    async function toggleStatus(id, status) {
+      const res = await fetch(`/api/staff/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status })
+      });
+      const data = await res.json();
+      if (!res.ok) showMessage(data.error || "Update failed.", true);
+      else {
+        showMessage(`Updated ${data.employeeCode} status to ${data.status}.`);
+        refreshAll();
+      }
+    }
+
+    async function deleteStaff(id) {
+      const res = await fetch(`/api/staff/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        showMessage("Staff record deleted.");
+        refreshAll();
+      }
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>
